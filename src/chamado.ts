@@ -1,4 +1,4 @@
-import type { Camada, Cena, Peca } from './cena.ts';
+import type { Camada, CenaDeOlhar, Peca } from './cena.ts';
 import { medidas, mestre } from './chamado.arte.ts';
 
 const camada = (nome: string, z: number, mais: Partial<Camada> = {}): Camada => {
@@ -14,8 +14,9 @@ const pedro = (nome: string, peca: Partial<Peca> = {}, mapa = nome): Camada =>
 const cabeca = { pivo: ponto(0.45, 0.3), giro: 0.5, pano: 0.0016 };
 
 /** O chamado (Lc 5): Pedro no cais de Cafarnaum, depois de uma noite sem peixe. */
-export const chamado: Cena = {
+export const chamado: CenaDeOlhar = {
   id: 'chamado',
+  descricao: 'Pedro no cais de Cafarnaum, ao sol da manhã, com a rede vazia nas mãos',
   mestre,
   foco: [0.48, 0.5],
   luz: { x: 0.24, y: 0.3, raio: 0.6, forca: 0.36 },
@@ -34,6 +35,7 @@ export const chamado: Cena = {
     camada('frente', 1.6),
   ],
   particulas: { arquivo: 'poeira.webp', quantidade: 46, z: [-2, 2.4], tamanho: 1 },
+  som: { lacos: { agua: 0.16, vento: 0.1 }, soltos: { onda1: 0.2, onda2: 0.2, gaivota1: 0.09 }, cada: [4, 9] },
   interacao: { x: 0.33, y: 0.566, rotulo: 'Olhar a rede vazia' },
   abertura: [
     { quem: 'Anjo', texto: 'Está vendo aquele homem? É Pedro. Passou a noite inteira no lago.' },

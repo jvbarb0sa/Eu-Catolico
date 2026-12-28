@@ -29,8 +29,13 @@ void main(){
 
 export const fragCamada = /* glsl */ `
 uniform sampler2D uMapa, uMov;
-uniform float uTempo, uCalma, uOpaco;
+uniform float uTempo, uCalma, uOpaco, uPropria;
 varying vec2 vUv;
+float acaso(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float ruido(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(acaso(i), acaso(i + vec2(1.0, 0.0)), f.x), mix(acaso(i + vec2(0.0, 1.0)), acaso(i + 1.0), f.x), f.y);
+}
 void main(){
   vec4 mov = texture2D(uMov, vUv);
   vec2 u = vUv;
@@ -41,9 +46,9 @@ void main(){
   vec4 c = texture2D(uMapa, u);
   // cintila só onde o pintor já deixou brilho na água, cada ponto no seu tempo
   float brilho = smoothstep(0.74, 0.95, dot(c.rgb, vec3(0.3, 0.59, 0.11)));
-  vec2 q = floor(vUv * vec2(90.0, 180.0));
-  float acaso = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453);
-  c.rgb += mov.r * brilho * 0.22 * uCalma * sin(uTempo * (1.4 + acaso * 2.2) + acaso * 6.28);
+  float fase = ruido(vUv * vec2(70.0, 190.0)) * 11.0;
+  c.rgb += mov.r * brilho * 0.17 * uCalma * (sin(uTempo * 2.3 + fase) + 0.4 * sin(uTempo * 1.1 - fase * 0.7));
+  c.rgb = 1.0 - (1.0 - c.rgb) * (1.0 - c.rgb * uPropria);   // a luz suave do anjo, enquanto o sol não vem
   c.a *= uOpaco;
   if (c.a < 0.004) discard;
   gl_FragColor = vec4(c.rgb * c.a, c.a);
@@ -75,12 +80,15 @@ void main(){
 export const fragFinal = /* glsl */ `
 precision highp sampler3D;
 uniform sampler2D uCena, uBrilho; uniform sampler3D uLut;
-uniform float uForca, uLutN, uTemLut, uGraca; uniform vec2 uRes; varying vec2 vUv;
+uniform float uForca, uLutN, uTemLut, uGraca, uDia; uniform vec2 uRes; varying vec2 vUv;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main(){
   vec3 c = texture2D(uCena, vUv).rgb;
-  c = 1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(texture2D(uBrilho, vUv).rgb * uForca, 0.0, 1.0)); // soma suave: não estoura nem muda a cor
+  c = 1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.0 - clamp(texture2D(uBrilho, vUv).rgb * uForca * (0.35 + 0.65 * uDia), 0.0, 1.0)); // soma suave: não estoura nem muda a cor
   if (uTemLut > 0.5) c = texture(uLut, c * ((uLutN - 1.0) / uLutN) + 0.5 / uLutN).rgb;
+  // antes do sol: tudo mais escuro, frio e baixo contraste; o céu perto do horizonte clareia primeiro
+  vec3 noite = pow(c, vec3(1.32)) * vec3(0.36, 0.45, 0.68);
+  c = mix(noite, c, clamp(uDia + (1.0 - uDia) * uDia * 0.6 * smoothstep(0.35, 0.95, dot(c, vec3(0.333))), 0.0, 1.0));
   c = mix(c, c * vec3(1.06, 1.0, 0.86) + vec3(0.05, 0.03, 0.0), uGraca);      // dourado, só nos momentos de graça
   vec2 q = vUv - 0.5; float v = smoothstep(0.42, 0.98, length(q * vec2(0.86, 1.0)) * 1.25);
   c *= mix(vec3(1.0), vec3(0.62, 0.66, 0.78), v * 0.55);                       // vinheta fria e suave

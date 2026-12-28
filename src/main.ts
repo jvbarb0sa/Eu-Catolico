@@ -3,28 +3,24 @@ import '@fontsource/alegreya/700.css';
 import '@fontsource/alegreya-sans/500.css';
 import '@fontsource/alegreya-sans/700.css';
 import './estilo.css';
-import { chamado } from './chamado.ts';
+import { Jogo } from './jogo.ts';
 import { Motor } from './motor.ts';
 import { Som } from './som.ts';
 import { Interface } from './ui.ts';
 
-const jogo = document.getElementById('jogo')!, canvas = document.getElementById('cena') as HTMLCanvasElement, raiz = document.getElementById('ui')!;
+const tela = document.getElementById('jogo')!, canvas = document.getElementById('cena') as HTMLCanvasElement, raiz = document.getElementById('ui')!;
 const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const motor = new Motor(canvas, chamado, reduzido);
-const ui = new Interface(raiz, chamado, motor, new Som(), reduzido);
+const motor = new Motor(canvas, reduzido), som = new Som(), ui = new Interface(raiz, motor, som, reduzido);
+const jogo = new Jogo(motor, ui, som, (f) => tela.style.setProperty('--carga', String(f)));
 
-new ResizeObserver(() => motor.redimensiona()).observe(jogo);
-jogo.addEventListener('pointermove', (e) => {
-  const r = jogo.getBoundingClientRect();
+new ResizeObserver(() => motor.redimensiona()).observe(tela);
+tela.addEventListener('pointermove', (e) => {
+  const r = tela.getBoundingClientRect();
   motor.mira(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
 });
-jogo.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') motor.mira(0, 0); });
-
-await motor.carregar((f) => jogo.style.setProperty('--carga', String(f)));
-ui.avisaFaltas(motor.faltando);
-jogo.classList.add('pronto');
-ui.comeca();
+tela.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') motor.mira(0, 0); });
 
 const laco = (agora: number) => { requestAnimationFrame(laco); motor.quadroNovo(agora); ui.segue(); };
 requestAnimationFrame(laco);
+void jogo.comeca();

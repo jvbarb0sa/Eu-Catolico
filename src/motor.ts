@@ -30,12 +30,15 @@ function aviso(c: Camada): THREE.CanvasTexture {
 }
 
 export class Motor {
-  readonly faltando: string[] = [];
+  faltando: string[] = [];
+  private cena!: Cena;
   private r: THREE.WebGLRenderer;
   private cena3 = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(FOV, 1, 0.1, 200);
   private mats: THREE.ShaderMaterial[] = [];
   private palpebras: THREE.ShaderMaterial[] = [];
+  private asas: THREE.ShaderMaterial[] = [];
+  private sol?: THREE.Mesh;
   private po?: { pontos: THREE.Points; vel: Float32Array; mat: THREE.ShaderMaterial };
   private rtCena!: THREE.WebGLRenderTarget;
   private rtA!: THREE.WebGLRenderTarget;
@@ -57,11 +60,19 @@ export class Motor {
   private larguraMundo = 1;
   private quadro = { W: 1, H: 1, cx: 0, cy: 0 };
   private luzGraca = 0;
+  private luzDia = 1;
+  private asa = 1;
+  /** só desenha com a cena inteira montada */
+  private montada = false;
   pausado = false;
   /** 0..1: luz dourada dos momentos de graça */
   graca = 0;
+  /** 0..1: quanto o sol já subiu, nas cenas que amanhecem */
+  dia = 1;
+  /** o anjo está escutando: as asas quase somem */
+  escuta = false;
 
-  constructor(canvas: HTMLCanvasElement, private cena: Cena, private reduzido: boolean) {
+  constructor(canvas: HTMLCanvasElement, private reduzido: boolean) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.r.outputColorSpace = THREE.LinearSRGBColorSpace; // a pintura já vem pronta: nada de conversão nem luz
     this.r.toneMapping = THREE.NoToneMapping;
@@ -70,13 +81,18 @@ export class Motor {
       new THREE.ShaderMaterial({ vertexShader: vertTela, fragmentShader, uniforms, depthTest: false, depthWrite: false });
     this.mBrilho = m(fragBrilho, { uCena: { value: null }, uLuz: { value: new THREE.Vector3() }, uAspecto: { value: 1 } });
     this.mBorra = m(fragBorra, { uCena: { value: null }, uPasso: { value: new THREE.Vector2() } });
-    this.mFinal = m(fragFinal, { uCena: { value: null }, uBrilho: { value: null }, uLut: { value: null }, uForca: { value: cena.luz.forca }, uLutN: { value: 2 }, uTemLut: { value: 0 }, uGraca: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } });
+    this.mFinal = m(fragFinal, { uCena: { value: null }, uBrilho: { value: null }, uLut: { value: null }, uForca: { value: 0 }, uLutN: { value: 2 }, uTemLut: { value: 0 }, uGraca: { value: 0 }, uDia: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } });
     this.cenaQuad.add(this.quad);
     this.cam.position.z = DIST;
     this.altura = 2 * DIST * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   }
 
-  async carregar(progresso: (f: number) => void) {
+  /** troca de cena: solta a arte anterior da memória e monta a nova */
+  async carregar(cena: Cena, progresso: (f: number) => void) {
+    this.solta();
+    this.cena = cena; this.r.domElement.setAttribute('aria-label', cena.descricao);
+    this.mFinal.uniforms.uForca.value = cena.luz.forca;
+    this.dia = this.luzDia = cena.amanhece ? 0 : 1;
     const base = `${import.meta.env.BASE_URL}arte/${this.cena.id}/`;
     const tl = new THREE.TextureLoader();
     let feitos = 0;
@@ -105,7 +121,22 @@ export class Motor {
     conta();
     try { this.particulas(await pega(this.cena.particulas.arquivo)); } catch { this.faltando.push(`${this.cena.particulas.arquivo} (partícula, com alfa)`); }
     conta();
+    this.montada = true;
     this.redimensiona();
+  }
+
+  private solta() {
+    this.montada = false;
+    for (const o of [...this.cena3.children]) {
+      const m = o as THREE.Mesh;
+      this.cena3.remove(m); m.geometry.dispose();
+      const mat = m.material as THREE.ShaderMaterial;
+      for (const u of ['uMapa', 'uMov']) (mat.uniforms[u]?.value as THREE.Texture | undefined)?.dispose();
+      mat.dispose();
+    }
+    (this.mFinal.uniforms.uLut.value as THREE.Texture | null)?.dispose();
+    this.mFinal.uniforms.uTemLut.value = 0;
+    this.mats = []; this.palpebras = []; this.asas = []; this.sol = undefined; this.po = undefined; this.faltando = [];
   }
 
   /** a arte mestre cobre a tela com folga para a paralaxe; cada camada é escalada para casar com ela na posição de repouso */
@@ -118,15 +149,17 @@ export class Motor {
       uniforms: {
         uMapa: { value: mapa }, uMov: { value: mov }, uTempo: { value: 0 }, uCalma: { value: this.reduzido ? 0 : 1 }, uOpaco: { value: p?.pisca ? 0 : 1 },
         uArea: { value: new THREE.Vector4(ax, ay, aw, ah) }, uTam: { value: new THREE.Vector2(1, 1) }, uPivo: { value: new THREE.Vector2(...(p?.pivo ?? [0.5, 0.5])) },
-        uGiro: { value: p?.giro ?? 0 }, uFase: { value: p?.fase ?? 0 }, uSobe: { value: p?.sobe ?? 0 }, uPano: { value: p?.pano ?? 0.0035 },
+        uGiro: { value: p?.giro ?? 0 }, uFase: { value: p?.fase ?? 0 }, uSobe: { value: p?.sobe ?? 0 }, uPano: { value: p?.pano ?? 0.0035 }, uPropria: { value: 0 },
       },
     });
     const g = new THREE.PlaneGeometry(1, 1, p ? 40 : 24, p ? 64 : 40);
     const o = new THREE.Mesh(g, mat);
     o.renderOrder = ordem; o.position.z = c.z; o.frustumCulled = false;
-    o.userData = { area: [ax, ay, aw, ah], z: c.z };
+    o.userData = { area: [ax, ay, aw, ah], z: c.z }; mat.userData.propria = p?.propria ?? 0;
     this.cena3.add(o); this.mats.push(mat);
     if (p?.pisca) this.palpebras.push(mat);
+    if (p?.some) this.asas.push(mat);
+    if (c.nasce) { this.sol = o; o.userData.nasce = c.nasce; }
   }
 
   private particulas(tex: THREE.Texture) {
@@ -155,6 +188,7 @@ export class Motor {
   }
 
   redimensiona() {
+    if (!this.montada) return;
     const cv = this.r.domElement;
     this.w = cv.clientWidth || innerWidth; this.h = cv.clientHeight || innerHeight;
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -212,11 +246,12 @@ export class Motor {
   }
 
   /** recomeça o avanço da câmera */
-  recomeca() { this.inicio = performance.now(); this.antes = 0; this.proxPiscada = 2.4; this.graca = 0; }
+  recomeca() { this.inicio = performance.now(); this.antes = 0; this.proxPiscada = 2.4; this.graca = 0; this.escuta = false; }
 
   mira(x: number, y: number) { this.alvo.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(y, -1, 1)); }
 
   quadroNovo(agora: number) {
+    if (!this.montada) return;
     const t = (agora - this.inicio) / 1000, dt = Math.min(0.05, t - this.antes); this.antes = t;
     if (this.pausado) return;
     // câmera: avanço lento com entrada e saída suaves, mais um balanço mínimo
@@ -230,11 +265,16 @@ export class Motor {
     const e = this.cam.projectionMatrix.elements;
     e[8] = (-this.cam.position.x * e[0]) / this.cam.position.z; e[9] = (-this.cam.position.y * e[5]) / this.cam.position.z;
     this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
-    for (const m of this.mats) m.uniforms.uTempo.value = t;
+    for (const m of this.mats) { m.uniforms.uTempo.value = t; m.uniforms.uPropria.value = m.userData.propria * (1 - this.luzDia); }
     if (this.palpebras.length) {
       if (t > this.proxPiscada + 0.22) this.proxPiscada = t + 2.6 + Math.random() * 3.4;
       const f = (t - this.proxPiscada) / 0.22, op = f > 0 && f < 1 ? Math.min(1, Math.sin(f * Math.PI) * 1.9) : 0;
       for (const m of this.palpebras) m.uniforms.uOpaco.value = this.reduzido ? 0 : op;
+    }
+    if (this.sol) this.sol.position.y = (this.quadro.cy - this.sol.userData.nasce * (1 - this.luzDia) * this.quadro.H) * this.sol.scale.x;
+    if (this.asas.length) {
+      this.asa += ((this.escuta ? 0.24 : 1) - this.asa) * (1 - Math.exp(-dt * 1.8));
+      for (const m of this.asas) m.uniforms.uOpaco.value = this.asa;
     }
     if (this.po) {
       const a = this.po.pontos.geometry.attributes.position, p = a.array as Float32Array;
@@ -255,6 +295,7 @@ export class Motor {
     }
     this.mFinal.uniforms.uCena.value = this.rtCena.texture; this.mFinal.uniforms.uBrilho.value = this.rtA.texture;
     this.luzGraca += (this.graca - this.luzGraca) * (1 - Math.exp(-dt * 1.6)); this.mFinal.uniforms.uGraca.value = this.luzGraca;
+    this.luzDia += (this.dia - this.luzDia) * (1 - Math.exp(-dt * 0.7)); this.mFinal.uniforms.uDia.value = this.luzDia;
     passa(this.mFinal, null);
   }
 }

@@ -9,6 +9,8 @@ export interface Camada {
   area?: [number, number, number, number];
   /** canais do mapa de movimento: R água, G balanço ao vento, B respiração */
   movimento?: string;
+  /** o sol: quanto ele está mais baixo antes do amanhecer, em fração da altura da arte */
+  nasce?: number;
   /** peça do personagem */
   peca?: Peca;
   /** tamanho e transparência esperados, usados no aviso de arquivo em falta */
@@ -28,17 +30,25 @@ export interface Peca {
   pano: number;
   /** pálpebras: só aparecem ao piscar */
   pisca?: boolean;
+  /** asas: quase somem enquanto o anjo escuta */
+  some?: boolean;
+  /** luz suave própria do anjo antes do amanhecer, 0..1 */
+  propria?: number;
 }
 
 export interface Fala {
   quem: string;
   texto: string;
+  /** referência que aparece na tela, como "Lc 5" */
+  fonte?: string;
   /** a luz dourada cresce nesta fala */
   graca?: boolean;
 }
 
 export interface Cena {
   id: string;
+  /** o que a pintura mostra, para leitores de tela */
+  descricao: string;
   /** tamanho da arte mestre, em pixels */
   mestre: { largura: number; altura: number };
   /** ponto da arte (0..1) que nunca pode sair da tela */
@@ -48,7 +58,16 @@ export interface Cena {
   lut: string;
   camadas: Camada[];
   particulas: { arquivo: string; quantidade: number; z: [number, number]; tamanho: number };
+  /** a cena começa antes do sol e clareia com a conversa */
+  amanhece?: boolean;
+  som: Ambiente;
+}
+
+/** cena de observar: falas, um ponto de toque e mais falas */
+export interface CenaDeOlhar extends Cena {
   interacao: { x: number; y: number; rotulo: string };
   abertura: Fala[];
   resposta: Fala[];
 }
+
+export interface Ambiente { lacos: Record<string, number>; soltos: Record<string, number>; cada: [number, number] }

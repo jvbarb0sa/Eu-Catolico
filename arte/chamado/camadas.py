@@ -5,8 +5,8 @@ camadas.py pasta_das_pinturas saida/ medidas.ts
 Usa da pasta: m1.png (arte), p1.png (sem Pedro nem cesto), p2.png (só a paisagem), olhos.png + rosto.json
 (rosto de olhos fechados), m1-masc.png (máscara do Pedro) e po.png (partícula).
 
-As coordenadas estão em milésimos da largura do primeiro enquadramento (x de 0 a 1000, y de 0 a 2000).
-A pintura final é mais aberta: E, OX e OY levam um ao outro."""
+As coordenadas estão em milésimos da largura do primeiro enquadramento (Pedro em x 0 a 800).
+A pintura final é mais aberta e vai de x 0 a 1190 e de y -178 a 2203: E, OX e OY levam um ao outro."""
 import json
 import sys
 from pathlib import Path
@@ -23,15 +23,13 @@ arte = le(str(PASTA / "m1.png"))
 H, W = arte.shape[:2]
 T = (H, W)
 K = W / 1000
-E, OX, OY = 0.84, 79.1, 149.4
+E, OX, OY = 0.84, 0.0, 149.4
 S = Path(SAIDA)
 S.mkdir(parents=True, exist_ok=True)
 
 
 def pol(pontos, suave=0.0):
     p = np.array(pontos, float)
-    p[:, 0] = np.where(p[:, 0] >= 1005, 1400, np.where(p[:, 0] <= -10, -400, p[:, 0]))
-    p[:, 1] = np.where(p[:, 1] >= 2003, 2800, p[:, 1])
     return poligono(T, (p * E + [OX, OY]) * K, suave * K)
 
 
@@ -117,20 +115,43 @@ def preenche(img, placa, m, faixa=12):
     return completa(r, (m > 0) & (d <= faixa * K), 4)
 
 
+def casa(img, placa, m, ignora=None):
+    """põe a pintura limpa sob a máscara, levando para dentro dela a diferença de cor da borda, para não ficar halo"""
+    m = (m > 0.5).astype(np.float64)
+    v = 1 - m if ignora is None else (1 - m) * (ignora < 0.5)
+    niveis, d = [], (img - placa) * v[..., None]
+    while min(d.shape[:2]) > 4:
+        niveis.append((d, v))
+        d, v = cv2.pyrDown(d), cv2.pyrDown(v)
+    cheio = d / np.maximum(v, 1e-4)[..., None]
+    for d, v in reversed(niveis):
+        sobe = cv2.resize(cheio, (d.shape[1], d.shape[0]), interpolation=cv2.INTER_LINEAR)
+        c = np.clip(v, 0, 1)[..., None]
+        cheio = d / np.maximum(v, 1e-4)[..., None] * c + sobe * (1 - c)
+    return np.clip(mistura(img, placa + cv2.GaussianBlur(cheio, (0, 0), 3), borra(cresce(m, 1), 0.8)), 0, 1)
+
+
 X, Y = np.meshgrid((np.arange(W) / K - OX) / E, (np.arange(H) / K - OY) / E)
+
+# ---------- restos rosados na água ----------
+lab0 = cv2.cvtColor(arte.astype(np.float32), cv2.COLOR_RGB2LAB)
+rosa = pol([(885, 1450), (995, 1450), (995, 1500), (885, 1500)]) + pol([(1120, 1535), (1200, 1535), (1200, 1586), (1120, 1566)])
+arte = completa(arte, cresce(rosa * (lab0[..., 1] > 1), 4), 6)
 
 # ---------- Pedro inteiro ----------
 masc = cv2.imread(str(PASTA / "m1-masc.png"), -1)
 masc = cv2.resize(masc[..., 3] if masc.ndim == 3 else masc, (W, H)) / 255.0
-limite = pol([(345, 350), (545, 350), (560, 540), (640, 570), (720, 700), (752, 850), (805, 1280), (738, 1418), (700, 1410), (700, 1600), (745, 1740),
-              (650, 1770), (640, 1880), (0, 1880), (0, 1640), (150, 1640), (230, 1300), (270, 1060), (250, 800), (270, 700), (340, 570)])
+limite = pol([(345, 350), (562, 350), (570, 540), (662, 580), (738, 700), (768, 850), (824, 1290), (816, 1378), (752, 1440), (712, 1432), (712, 1600), (755, 1740),
+              (655, 1775), (650, 1800), (655, 1900), (-400, 1900), (-400, 1640), (150, 1640), (230, 1300), (270, 1060), (250, 800), (270, 700), (340, 570)])
 corpo_m = ((masc > 0.5) & (limite > 0.5)).astype(float)
 n, rot, est, _ = cv2.connectedComponentsWithStats(corpo_m.astype(np.uint8))
 corpo_m = (rot == 1 + np.argmax(est[1:, 4])).astype(float)
 
 # ---------- cesto ----------
-cesto_lim = pol([(730, 1590), (860, 1575), (872, 1510), (905, 1470), (950, 1455), (1010, 1465), (1010, 2003), (925, 1995), (870, 1970), (812, 1930), (766, 1868), (742, 1770), (728, 1660)])
-cesto_cer = pol([(765, 1640), (800, 1650), (880, 1670), (900, 1610), (1010, 1590), (1010, 1960), (935, 1950), (880, 1928), (828, 1890), (792, 1830), (772, 1760)])
+cesto_lim = pol([(798, 1845), (806, 1792), (855, 1752), (925, 1728), (972, 1725), (980, 1695), (1005, 1672), (1045, 1660), (1098, 1678), (1135, 1730), (1158, 1782),
+                 (1184, 1812), (1180, 1875), (1162, 1970), (1147, 2055), (1115, 2102), (1010, 2132), (935, 2124), (850, 2082), (826, 2015), (808, 1905)])
+cesto_cer = pol([(825, 1830), (860, 1785), (930, 1755), (985, 1760), (1060, 1790), (1140, 1820), (1150, 1850), (1130, 1980), (1112, 2060), (1010, 2100), (945, 2095),
+                 (875, 2055), (850, 1990), (835, 1900)])
 im8 = (arte * 255).astype(np.uint8)[..., ::-1].copy()
 g = np.full(T, cv2.GC_BGD, np.uint8)
 g[cesto_lim > 0.5] = cv2.GC_PR_BGD
@@ -140,7 +161,7 @@ cesto_m = ((g == 1) | (g == 3)).astype(float)
 ca, cf = recorta(arte, cesto_m, 2, 4)
 
 # ---------- cenário sem o que está na frente ----------
-pilha = pol([(0, 1640), (180, 1640), (230, 1300), (270, 1060), (480, 1060), (560, 1500), (640, 1880), (0, 1880)])
+pilha = pol([(-400, 1640), (180, 1640), (230, 1300), (270, 1060), (480, 1060), (560, 1500), (640, 1890), (-400, 1890)])
 frente_tudo = np.clip(cresce(corpo_m, 9) + pilha + cresce(cesto_lim, 4), 0, 1)
 parado = 1 - cresce(frente_tudo, 14)
 limpo = alinha(amplia("p1.png"), arte, parado)
@@ -149,53 +170,73 @@ limpo = alinha(amplia("p1.png"), arte, parado)
 escuro = lume(arte)
 claro = cv2.morphologyEx(escuro, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(11 * K) + 1,) * 2))
 fios = np.clip((claro - escuro - 0.05) / (0.42 * claro + 1e-3), 0, 1)
-rede_lim = borra(pol([(296, 1072), (345, 1078), (455, 1084), (470, 1150), (520, 1330), (590, 1600), (640, 1780), (620, 1850), (560, 1880), (180, 1890), (-10, 1800),
-                      (-10, 1680), (50, 1640), (150, 1650), (185, 1580), (215, 1440), (240, 1260), (280, 1090)]), 3)
+rede_lim = borra(pol([(296, 1072), (345, 1078), (455, 1084), (470, 1150), (520, 1330), (590, 1600), (640, 1780), (620, 1850), (560, 1880), (180, 1890), (-400, 1810),
+                      (-400, 1680), (50, 1640), (150, 1650), (185, 1580), (215, 1440), (240, 1260), (280, 1090)]), 3)
 
-perna = pol([(326, 1062), (690, 1062), (700, 1300), (690, 1440), (690, 1600), (745, 1750), (640, 1770), (605, 1640), (570, 1470), (560, 1370), (478, 1345), (462, 1480), (455, 1660),
-             (440, 1680), (300, 1712), (270, 1690), (300, 1640), (370, 1600), (360, 1345), (326, 1310)])
-perna *= cresce(corpo_m, 3)
+perna = pol([(326, 1062), (710, 1062), (715, 1330), (712, 1440), (712, 1600), (755, 1750), (640, 1775), (605, 1640), (575, 1470), (565, 1392), (480, 1365), (480, 1460), (462, 1560),
+             (456, 1690), (440, 1695), (300, 1715), (270, 1700), (275, 1650), (370, 1605), (360, 1345), (326, 1310)])
+dentro = pol([(352, 1100), (690, 1100), (700, 1330), (590, 1390), (470, 1350), (440, 1420), (455, 1560), (440, 1660), (310, 1700), (300, 1675), (392, 1620), (396, 1560), (385, 1450), (384, 1350), (345, 1300)])
+g = np.full(T, cv2.GC_BGD, np.uint8)
+g[cresce(perna, 10) > 0.5] = cv2.GC_PR_BGD
+g[perna > 0.5] = cv2.GC_PR_FGD
+g[dentro > 0.5] = cv2.GC_FGD
+sem = completa(arte, cresce((fios > 0.2).astype(float) * rede_lim, 1), 4)  # a mesma pintura sem os fios, para o contorno sair limpo
+cv2.grabCut((sem * 255).astype(np.uint8)[..., ::-1].copy(), g, None, np.zeros((1, 65)), np.zeros((1, 65)), 5, cv2.GC_INIT_WITH_MASK)
+perna = cv2.morphologyEx(((g == 1) | (g == 3)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+perna = cv2.morphologyEx(perna, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))).astype(float)
+corpo_m = np.maximum(corpo_m, perna)
 fio_m = np.where(rede_lim > 0.5, np.maximum(cresce((fios > 0.22).astype(float), 2), cresce(perna, 2)), 0)
 sem_fios = completa(arte, fio_m, 4)
 atras = np.clip(cresce(corpo_m * (1 - (rede_lim > 0.5)), 3) + cresce(perna, 3) + cresce(cesto_m, 3), 0, 1)
 fundo = preenche(mistura(arte, sem_fios, borra(fio_m, 0.7)), limpo, atras)
 
 # ---------- cais e pilar: pedra quente contra água e céu frios ----------
-pilar = [(-20, -20), (248, -20), (216, 60), (200, 110), (192, 185), (196, 206), (235, 221), (237, 278), (206, 309), (192, 313), (191, 1105), (226, 1117), (238, 1140), (238, 1310)]
-piso = [(238, 1308), (300, 1330), (367, 1355), (500, 1396), (578, 1413), (700, 1455), (745, 1453), (800, 1475), (885, 1508), (945, 1521), (1010, 1535), (1010, 2010), (-20, 2010)]
+pilar = [(-400, -400), (900, -400), (495, -177), (428, -142), (350, -92), (300, -30), (250, 45), (218, 95), (205, 145), (196, 215), (236, 235), (237, 278), (215, 292), (196, 316),
+         (193, 1130), (226, 1145), (238, 1175), (240, 1333)]
+piso = [(240, 1333), (365, 1369), (500, 1397), (585, 1432), (700, 1472), (745, 1474), (800, 1490), (870, 1520), (915, 1537), (935, 1533), (1000, 1553), (1100, 1576), (1190, 1597),
+        (1400, 1648), (1400, 2700), (-400, 2700)]
 cais_ini = pol(pilar + piso)
 lab = cv2.cvtColor(fundo.astype(np.float32), cv2.COLOR_RGB2LAB)
-quente = (lab[..., 2] > 4).astype(float)
-faixa = cresce(cais_ini, 9) - cresce(cais_ini, -9)
-cais_m = np.where(faixa > 0.5, quente, cais_ini)
-cais_m = cv2.morphologyEx(cais_m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-cais_m = cv2.morphologyEx(cais_m, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)).astype(float)
+g = np.where(cais_ini > 0.5, cv2.GC_PR_FGD, cv2.GC_PR_BGD).astype(np.uint8)
+g[cresce(cais_ini, -13) > 0.5] = cv2.GC_FGD
+g[cresce(cais_ini, 13) < 0.5] = cv2.GC_BGD
+g[(lab[..., 2] < -12) & (g == cv2.GC_PR_FGD)] = cv2.GC_PR_BGD
+cv2.grabCut((fundo * 255).astype(np.uint8)[..., ::-1].copy(), g, None, np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK)
+cais_m = cv2.morphologyEx(((g == 1) | (g == 3)).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+cais_m = cv2.morphologyEx(cais_m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))).astype(float)
+cais_m = (borra(cais_m, 2) > 0.5).astype(float)
 cais_a = borra(cresce(cais_m, -1), 0.9)
 
 # ---------- barco ----------
-barco_lim = pol([(810, 402), (838, 405), (878, 572), (928, 502), (948, 513), (926, 640), (972, 850), (995, 885), (995, 925), (970, 990), (925, 1008), (748, 1012),
-                 (728, 1012), (676, 860), (690, 835), (745, 700), (785, 570), (806, 470)])
-barco_cer = np.clip(pol([(826, 440), (862, 600), (872, 700), (900, 645), (898, 850), (735, 855), (782, 700), (812, 560)]) + pol([(865, 600), (879, 600), (880, 930), (866, 930)]) +
-                    pol([(700, 866), (738, 885), (800, 912), (860, 938), (950, 885), (978, 905), (955, 970), (900, 985), (738, 988)]), 0, 1)
+barco_lim = pol([(822, 405), (845, 405), (886, 565), (936, 505), (958, 508), (936, 630), (930, 650), (985, 870), (1008, 900), (1008, 935), (990, 985), (940, 1008),
+                 (850, 1022), (740, 1026), (712, 1020), (655, 880), (655, 852), (700, 845), (752, 712), (795, 580), (815, 478)])
+barco_cer = np.clip(pol([(838, 455), (870, 600), (880, 700), (908, 655), (906, 850), (752, 855), (800, 700), (822, 562)]) + pol([(880, 585), (893, 585), (894, 930), (881, 930)]) +
+                    pol([(684, 880), (752, 895), (810, 920), (870, 935), (960, 893), (988, 912), (965, 975), (910, 993), (738, 1000), (705, 950)]), 0, 1)
 im8 = (fundo * 255).astype(np.uint8)[..., ::-1].copy()
 g = np.full(T, cv2.GC_BGD, np.uint8)
 g[barco_lim > 0.5] = cv2.GC_PR_BGD
 g[barco_cer > 0.5] = cv2.GC_FGD
-g[pol([(912, 650), (930, 700), (966, 860), (945, 868), (904, 850)]) > 0.5] = cv2.GC_BGD  # penhasco entre a vela e o cabo
+g[pol([(930, 740), (938, 730), (970, 850), (955, 850)]) + pol([(918, 780), (922, 760), (940, 845), (926, 848)]) > 0.5] = cv2.GC_BGD  # penhasco entre a vela e o cabo
 cv2.grabCut(im8, g, None, np.zeros((1, 65)), np.zeros((1, 65)), 4, cv2.GC_INIT_WITH_MASK)
 barco_m = ((g == 1) | (g == 3)).astype(float) * barco_lim
 barco_a, barco_f = recorta(fundo, barco_m, 2, 4)
 barco_a *= cresce(barco_lim, 3)
 
 # ---------- paisagem aberta por trás do barco, do pilar e do cais ----------
-tapa = np.clip(cresce(barco_m, 5) + cresce(cais_m, 3), 0, 1)
+casco = pol([(650, 850), (760, 868), (1012, 880), (1012, 990), (940, 1016), (850, 1032), (735, 1034), (695, 1000)])
+tapa = np.clip(cresce(barco_m, 6) + cresce(cais_m, 18) + casco * cresce(corpo_m, 4), 0, 1)
 aberto = alinha(amplia("p2.png"), arte, (1 - cresce(np.clip(tapa + frente_tudo, 0, 1), 10)) * (Y < 1300))
-longe_rgb = preenche(fundo, aberto, tapa, 16)
+# sob o casco a paisagem aberta tem pedras; ali vale a água de logo abaixo
+sob_casco = pol([(640, 955), (1000, 955), (1000, 1045), (640, 1045)], 6) * (X < 1000)
+aberto = mistura(aberto, np.roll(aberto, -int(95 * E * K), 0), sob_casco)
+mar = casa(arte, limpo, cresce(np.maximum(corpo_m, rede_lim > 0.5), 5), cresce(cais_m, 8))
+longe_rgb = casa(mar, aberto, tapa)
 
 # ---------- céu e montanhas / vila e lago ----------
-vila = [(210, 862), (211, 846), (222, 775), (236, 738), (252, 737), (266, 727), (292, 709), (350, 698), (430, 660), (475, 610), (545, 600), (552, 556), (590, 547), (584, 510),
-        (624, 490), (631, 447), (645, 490), (656, 456), (676, 452), (676, 410), (668, 412), (702, 400), (698, 353), (760, 327), (799, 337), (799, 285), (811, 237), (819, 280), (885, 258),
-        (946, 274), (949, 225), (963, 176), (976, 262), (1010, 264), (1010, 862)]
+vila = [(210, 876), (211, 862), (222, 790), (236, 756), (262, 735), (292, 717), (350, 706), (430, 668), (475, 618), (545, 608), (560, 560), (585, 552), (600, 548), (600, 512),
+        (640, 495), (642, 452), (650, 450), (656, 490), (668, 458), (690, 450), (688, 412), (682, 410), (725, 396), (714, 352), (775, 328), (812, 343), (812, 290), (821, 240), (830, 285),
+        (896, 258), (957, 283), (962, 240), (977, 185), (992, 270), (1050, 255), (1060, 215), (1072, 203), (1092, 250), (1128, 256), (1125, 215), (1145, 205), (1172, 215), (1170, 262),
+        (1400, 275), (1400, 876)]
 vila_m = pol(vila)
 azul = (lab[..., 2] < -7) & (lab[..., 0] > 52)
 borda = cresce(vila_m, 12) - cresce(vila_m, -12)
@@ -204,18 +245,20 @@ n, rot, est, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(vila_m.astype
 vila_m = (rot == 1 + np.argmax(est[1:, 4])).astype(float)
 va, vf = recorta(longe_rgb, vila_m, 2, 4)
 va[Y > 560] = np.maximum(va, cresce(vila_m, -2))[Y > 560]
-lago = faixa_y(846, 851)
+lago = faixa_y(862, 867)
 longe_a = np.maximum(va, lago)
-longe_f = np.where(((va > 0.02) & (va < 0.98) & (Y < 846))[..., None], vf, longe_rgb)
+longe_f = np.where(((va > 0.02) & (va < 0.98) & (Y < 862))[..., None], vf, longe_rgb)
 buraco = (cresce((longe_a > 0.02).astype(float), 2) > 0.5) & (Y < 1000)
 p = 4
 peq = cv2.resize(longe_rgb, (W // p, H // p), interpolation=cv2.INTER_AREA)
 bp = cv2.resize(buraco.astype(np.uint8), (W // p, H // p), interpolation=cv2.INTER_NEAREST)
 ceu = mistura(longe_rgb, cv2.resize(completa(peq, cv2.dilate(bp, np.ones((3, 3))), 4), (W, H), interpolation=cv2.INTER_CUBIC), borra(buraco.astype(float), 1.2))
 
-agua = lago * faixa_y(866, 930)
+margem = pol([(1005, 850), (1030, 960), (1040, 1010), (995, 1060), (968, 1180), (962, 1340), (970, 1400), (1000, 1455), (1060, 1490), (1190, 1525), (1400, 1530), (1400, 850)], 6)
+agua = lago * faixa_y(884, 946) * (1 - margem)
+brisa = pol([(1005, 580), (1050, 525), (1100, 570), (1150, 530), (1400, 560), (1400, 780), (1120, 790), (1060, 805), (1010, 770)], 14)  # copa da oliveira
 guarda("ceu", ceu)
-guarda("longe", longe_f, longe_a, mapa(T, agua=agua))
+guarda("longe", longe_f, longe_a, mapa(T, agua=agua, vento=brisa))
 guarda("barco", barco_f, barco_a, mapa(T, respira=np.ones(T)))
 
 rede_pilar = borra(pol([(100, 230), (125, 230), (140, 420), (172, 640), (160, 740), (120, 765), (75, 740), (55, 640), (45, 590), (55, 545), (90, 480)]), 8) * faixa_y(260, 700)
@@ -230,11 +273,12 @@ rede_a = np.maximum(rede_a, np.where(rede_lim > 0.5, pa * (1 - cresce(perna, 2))
 hsv = cv2.cvtColor(arte.astype(np.float32), cv2.COLOR_RGB2HSV)
 pele = ((hsv[..., 0] < 32) & (hsv[..., 1] > 0.45) & (hsv[..., 2] > 0.2)).astype(np.uint8)
 pele = cv2.morphologyEx(cv2.morphologyEx(pele, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)).astype(float)
-bracos_lim = np.clip(pol([(255, 780), (362, 790), (362, 830), (348, 880), (350, 940), (372, 985), (398, 1008), (398, 1070), (345, 1098), (285, 1080), (270, 960)]) +
-                     pol([(590, 868), (640, 826), (702, 818), (708, 905), (690, 935), (640, 968), (560, 1000), (512, 1030), (490, 1068), (460, 1104), (400, 1094), (366, 1062), (362, 1000), (425, 985), (490, 952), (560, 908)]), 0, 1)
+bracos_lim = np.clip(pol([(255, 800), (365, 848), (358, 880), (358, 930), (350, 985), (378, 1010), (400, 1030), (400, 1085), (355, 1118), (290, 1105), (262, 960)]) +
+                     pol([(590, 885), (640, 842), (722, 845), (728, 925), (700, 955), (645, 988), (565, 1020), (515, 1050), (492, 1088), (462, 1122), (398, 1118), (366, 1085), (362, 1020), (425, 1000),
+                          (490, 965), (560, 925)]), 0, 1)
 bracos_m = borra(np.clip(cresce(pele * bracos_lim, 1), 0, 1), 1.2)
-cabeca_m = borra(pol([(345, 350), (550, 350), (552, 470), (538, 548), (519, 556), (512, 588), (496, 615), (470, 634), (445, 641), (420, 632), (403, 607), (394, 588), (380, 545), (345, 500)]), 1.6)
-manto_m = borra(pol([(712, 700), (722, 735), (748, 850), (770, 1000), (805, 1280), (728, 1415), (684, 1305), (660, 1150), (640, 1010), (662, 960), (700, 930), (703, 820)]), 1.6)
+cabeca_m = borra(pol([(345, 350), (562, 350), (564, 480), (549, 555), (531, 562), (522, 590), (508, 618), (480, 640), (452, 652), (425, 642), (405, 612), (396, 595), (390, 565), (345, 510)]), 1.6)
+manto_m = borra(pol([(728, 700), (738, 735), (762, 850), (785, 1000), (824, 1290), (816, 1378), (752, 1440), (706, 1330), (690, 1160), (660, 1030), (680, 980), (715, 950), (722, 840)]), 1.6)
 
 
 def tira(m, n):
@@ -243,12 +287,9 @@ def tira(m, n):
 
 
 respira = faixa_y(1090, 800)
-corpo_a = pa * (1 - np.where(rede_lim > 0.5, 1 - cresce(perna, 1), 0) * (Y > 1086))
+corpo_a = np.where((rede_lim > 0.5) & (Y > 1086), borra(perna, 1.0), np.maximum(pa, borra(cresce(perna, -3), 1)))
 so_ar = tira(cabeca_m, 9) * (Y < 575) + tira(manto_m, 9) * (X > 690)
 corpo_a = corpo_a * (1 - np.clip(so_ar, 0, 1))
-lab_arte = cv2.cvtColor(arte.astype(np.float32), cv2.COLOR_RGB2LAB)
-frio = borra(cresce(cv2.morphologyEx((lab_arte[..., 2] < 2).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), 1), 1)
-corpo_a = corpo_a * (1 - frio * (rede_lim > 0.5) * (X < 365) * (Y < 1320))  # água entre os fios não é corpo
 sob = np.clip(cresce(rede_a * (Y > 1086) > 0.18, 2) + cresce(tira(bracos_m, 8), 0) + cresce(tira(cabeca_m, 8), 0) * (Y >= 560), 0, 1) * (pa > 0.05)
 corpo_f = mistura(pf, completa(pf, sob, 4), borra(sob, 0.8))
 vento_corpo = 0.35 * pol([(540, 1000), (640, 1000), (690, 1300), (480, 1320)], 30) * (1 - bracos_m)
@@ -264,7 +305,7 @@ guarda("pedro-cabeca", pf, pa * cabeca_m, mov_cabeca)
 r = json.loads((PASTA / "rosto.json").read_text())
 fechado = cv2.resize(le(str(PASTA / "olhos.png")), (r["q"], r["q"]), interpolation=cv2.INTER_AREA)
 base = arte[r["y"]:r["y"] + r["q"], r["x"]:r["x"] + r["q"]]
-olho = lambda n: borra(np.clip(pol([(395, 494), (412, 488), (432, 494), (433, 508), (414, 516), (396, 509)]) + pol([(452, 492), (469, 486), (487, 491), (488, 505), (470, 512), (453, 507)]), 0, 1), n)
+olho = lambda n: borra(np.clip(pol([(396, 500), (412, 490), (436, 492), (443, 508), (420, 518), (400, 512)]) + pol([(456, 496), (472, 486), (492, 486), (500, 498), (478, 510), (460, 506)]), 0, 1), n)
 rec = lambda m: m[r["y"]:r["y"] + r["q"], r["x"]:r["x"] + r["q"]]
 fechado = alinha(fechado, base, 1 - cresce(rec(olho(2)), 6))
 pal = arte.copy()

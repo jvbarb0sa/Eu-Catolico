@@ -22,6 +22,19 @@ npm run dev
 
 Se faltar um arquivo de arte, a cena mostra uma placa cinza com o nome, o tamanho e se precisa de transparência. Nada é desenhado em código.
 
+## Refazer a arte
+
+Tudo roda na própria máquina, sem serviço pago. Os scripts pedem Python com `torch`, `diffusers`, `transformers`, `opencv-python` e `pymatting`.
+
+1. `arte/pinta.py` pinta a cena e os fundos limpos. As pinturas prontas estão em `arte/chamado/pinturas/`.
+2. `arte/chamado/camadas.py` separa a pintura em planos e nas peças do Pedro:
+
+```bash
+python arte/chamado/camadas.py arte/chamado/pinturas public/arte/chamado src/chamado.arte.ts
+```
+
+3. `arte/lut.py` aproxima as cores da pintura das cores das referências e grava `cor.cube`.
+
 ## Licenças
 
 - Arte: gerada localmente com FLUX.2 [klein] 4B (Apache 2.0) e recortada com `arte/recorte.py`.
